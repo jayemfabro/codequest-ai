@@ -1,0 +1,13 @@
+.git
+.github
+.vercel
+node_modules
+dist
+.env
+.env.*
+*.log
+*.bak
+*.bak-*
+*.backup-*
+*.before-*
+data/challenges
