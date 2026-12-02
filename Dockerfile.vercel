@@ -1,0 +1,33 @@
+# Build the Vite frontend first, then serve it and the PHP API from FrankenPHP.
+FROM node:22-alpine AS frontend-build
+
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY index.html ./
+COPY tsconfig*.json ./
+COPY vite.config.ts ./
+COPY src ./src
+COPY public ./public
+RUN npm run build
+
+FROM dunglas/frankenphp:1-php8.3-bookworm
+
+RUN install-php-extensions curl \
+    && mkdir -p /app/public /app/data/challenges /tmp/php-sessions \
+    && chown -R www-data:www-data /app/data /tmp/php-sessions
+
+WORKDIR /app
+COPY --from=frontend-build /app/dist/ /app/public/
+COPY Caddyfile /etc/caddy/Caddyfile
+
+RUN printf '%s\n' \
+    'display_errors=Off' \
+    'log_errors=On' \
+    'session.save_path=/tmp/php-sessions' \
+    'session.gc_maxlifetime=2592000' \
+    > /usr/local/etc/php/conf.d/zz-codequest.ini
+
+EXPOSE 80
+CMD ["frankenphp", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
