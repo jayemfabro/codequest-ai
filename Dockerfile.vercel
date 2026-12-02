@@ -20,6 +20,8 @@ RUN install-php-extensions curl \
 
 WORKDIR /app
 COPY --from=frontend-build /app/dist/ /app/public/
+# Keep the PHP source files in the runtime image so FrankenPHP executes them.
+COPY public/api/ /app/public/api/
 COPY Caddyfile /etc/caddy/Caddyfile
 
 RUN printf '%s\n' \
