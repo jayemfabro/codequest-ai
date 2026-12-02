@@ -1,11 +1,14 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/common.php';
+require __DIR__ . '/supabase.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     respond(['error' => 'Use POST to generate a challenge.'], 405);
 }
 start_api_session();
+require_csrf_token();
+require_student();
 $request = request_json();
 $difficulty = selected_option($request['difficulty'] ?? null, ['Easy', 'Medium', 'Hard'], 'difficulty');
 $language = selected_option($request['language'] ?? null, array_keys(online_compiler_ids()), 'language');
@@ -160,6 +163,7 @@ try {
     $challenge['starterCodeByLanguage'] = $demoFallback
         ? starter_code($challenge['key'])
         : blank_starter_code();
+    $challenge['databaseId'] = store_challenge($challenge);
     if ($fallbackReason !== null) {
         $challenge['fallbackReason'] = $fallbackReason;
     }
@@ -167,6 +171,8 @@ try {
     if (count($_SESSION['challenges']) > 25) {
         array_shift($_SESSION['challenges']);
     }
+    persist_challenge_to_file($challenge);
+    cleanup_old_challenge_files();
 
     $public = $challenge;
     unset($public['testCases'], $public['key'], $public['hints']);

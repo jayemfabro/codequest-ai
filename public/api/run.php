@@ -1,17 +1,36 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/common.php';
+require __DIR__ . '/supabase.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     respond(['error' => 'Use POST to run code.'], 405);
 }
 start_api_session();
+require_csrf_token();
+$student = require_student();
 $request = request_json();
 $challengeId = $request['challengeId'] ?? '';
 $code = $request['code'] ?? null;
 $language = selected_option($request['language'] ?? null, array_keys(online_compiler_ids()), 'language');
-if (!is_string($challengeId) || !preg_match('/^[a-f0-9]{24}$/', $challengeId) || !isset($_SESSION['challenges'][$challengeId])) {
-    respond(['error' => 'Challenge session expired. Generate a new challenge and try again.'], 404);
+$submit = $request['submit'] ?? false;
+if (!is_bool($submit)) {
+    respond(['error' => 'Choose whether to submit this solution.'], 422);
+}
+$submissionId = $request['submissionId'] ?? null;
+if ($submit && (!is_string($submissionId)
+    || !preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i', $submissionId))) {
+    respond(['error' => 'Refresh the page before submitting this solution.'], 422);
+}
+if (!is_string($challengeId) || !preg_match('/^[a-f0-9]{24}$/', $challengeId)) {
+    respond(['error' => 'Invalid challenge identifier. Generate a new challenge and try again.'], 404);
+}
+if (!isset($_SESSION['challenges'][$challengeId])) {
+    $recovered = recover_challenge_from_file($challengeId);
+    if ($recovered === null) {
+        respond(['error' => 'Challenge session expired. Generate a new challenge and try again.'], 404);
+    }
+    $_SESSION['challenges'][$challengeId] = $recovered;
 }
 if (!is_string($code) || trim($code) === '' || strlen($code) > 50000) {
     respond(['error' => 'Enter code under 50 KB before running it.'], 422);
@@ -132,6 +151,7 @@ try {
         'passed' => $passedCount,
         'total' => count($results),
         'allPassed' => $allPassed,
+        'runtimeSeconds' => round($totalRuntime, 3),
         'publicFailures' => array_values(array_map(
             static fn (array $result): array => [
                 'number' => $result['number'],
@@ -144,16 +164,28 @@ try {
             array_filter($results, static fn (array $result): bool => !$result['hidden'] && !$result['passed'])
         )),
     ];
-    respond([
+    $submission = $submit
+        ? record_student_submission($student, $challenge, $language, $code, $_SESSION['last_run'][$challengeId], $submissionId)
+        : null;
+    $response = [
         'passed' => $passedCount,
         'total' => count($results),
         'allPassed' => $allPassed,
         'runtimeSeconds' => round($totalRuntime, 3),
         'results' => $results,
-    ]);
+    ];
+    if ($submission !== null) {
+        $response['xpEarned'] = (int) ($submission['xpEarned'] ?? 0);
+        $response['newCompletion'] = ($submission['newCompletion'] ?? false) === true;
+        $response['currentLevel'] = (int) ($submission['currentLevel'] ?? 1);
+    }
+    respond($response);
 } catch (OnlineCompilerException $error) {
     api_log('Code execution failed (HTTP ' . $error->httpStatus() . ').');
     respond(['error' => safe_api_error($error->getMessage())], $error->httpStatus());
+} catch (SupabaseException $error) {
+    api_log('Supabase error during submission (HTTP ' . $error->status() . ').');
+    respond(['error' => safe_api_error($error->getMessage())], $error->status());
 } catch (Throwable $error) {
     api_log(sprintf('Code execution failed (%s at %s:%d).', get_class($error), basename($error->getFile()), $error->getLine()));
     respond(['error' => 'Code execution failed unexpectedly. Check the PHP server logs and try again.'], 500);

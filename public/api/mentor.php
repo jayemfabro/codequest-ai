@@ -1,11 +1,14 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/common.php';
+require __DIR__ . '/supabase.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     respond(['error' => 'Use POST to ask the mentor.'], 405);
 }
 start_api_session();
+require_csrf_token();
+require_student();
 $request = request_json();
 $action = $request['action'] ?? 'feedback';
 $challengeId = $request['challengeId'] ?? '';

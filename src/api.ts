@@ -3,6 +3,12 @@ type ApiEnvelope<T> = {
   data: T;
 };
 
+let csrfToken = "";
+
+export function setCsrfToken(token: string): void {
+  csrfToken = token;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -12,10 +18,14 @@ export async function apiRequest<T>(path: string, init: RequestInit): Promise<T>
   let response: Response;
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(method.toUpperCase()) && csrfToken) {
+    headers.set("X-CSRF-Token", csrfToken);
+  }
 
   try {
     response = await fetch(path, {
       ...init,
+      credentials: "same-origin",
       headers,
     });
   } catch {

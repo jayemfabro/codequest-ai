@@ -3,3 +3,13 @@ dist/
 .env
 .env.local
 *.log
+.vercel
+
+# Local generated challenge data and temporary backups
+data/challenges/*.json
+*.bak
+*.bak-*
+*.backup-*
+*.before-*
+*.fix-backup*
+tsconfig.tsbuildinfo

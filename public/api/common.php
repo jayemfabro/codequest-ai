@@ -11,7 +11,7 @@ function api_log(string $message): void
 
 function safe_api_error(string $message): string
 {
-    foreach (['GEMINI_API_KEY', 'ONLINECOMPILER_API_KEY'] as $name) {
+    foreach (['GEMINI_API_KEY', 'ONLINECOMPILER_API_KEY', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY'] as $name) {
         $secret = config_value($name);
         if ($secret !== '') {
             $message = str_replace($secret, '[redacted]', $message);
@@ -87,7 +87,10 @@ function start_api_session(): void
     if (session_status() !== PHP_SESSION_ACTIVE) {
         ini_set('session.use_strict_mode', '1');
         ini_set('session.use_only_cookies', '1');
+        ini_set('session.use_trans_sid', '0');
+        ini_set('session.gc_maxlifetime', (string) (30 * 86400));
         session_set_cookie_params([
+            'path' => '/',
             'httponly' => true,
             'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
             'samesite' => 'Lax',
@@ -281,6 +284,17 @@ function online_compiler_ids(): array
         'Java' => 'openjdk-25',
         'C++' => 'g++-15',
         'C' => 'gcc-15',
+        'C#' => 'dotnet-csharp-10',
+        'Go' => 'go-1.26',
+        'Rust' => 'rust-1.93',
+        'PHP' => 'php-8.5',
+        'Ruby' => 'ruby-4.0',
+        'Kotlin' => 'kotlin-2.4',
+        'Swift' => 'swift-6.4',
+        'SQL' => 'sqlite-3',
+        'Bash' => 'bash-5.2',
+        'Dart' => 'dart-3.13',
+        'R' => 'r-4.6',
     ];
 }
 
@@ -312,7 +326,7 @@ function starter_code(string $challengeKey): array
             'C' => "#include <stdio.h>\n#include <ctype.h>\nint main(void) {\n  char text[10001];\n  if (!fgets(text, sizeof(text), stdin)) text[0] = '\\0';\n  // Count a, e, i, o, and u (case-insensitive), then print the count.\n  return 0;\n}\n",
         ],
     ];
-    return $bodies[$challengeKey] ?? [];
+    return array_replace(blank_starter_code(), $bodies[$challengeKey] ?? []);
 }
 
 function blank_starter_code(): array
@@ -324,6 +338,17 @@ function blank_starter_code(): array
         'Java' => "import java.util.Scanner;\npublic class Main {\n  public static void main(String[] args) {\n    Scanner scanner = new Scanner(System.in);\n    // TODO: Parse input, solve the problem, and print the result.\n  }\n}\n",
         'C++' => "#include <iostream>\nint main() {\n  // TODO: Parse input, solve the problem, and print the result.\n  return 0;\n}\n",
         'C' => "#include <stdio.h>\nint main(void) {\n  // TODO: Parse input, solve the problem, and print the result.\n  return 0;\n}\n",
+        'C#' => "using System;\nclass Program {\n    static void Main() {\n        string input = Console.In.ReadToEnd();\n        // TODO: Parse input, solve the problem, and print the result.\n    }\n}\n",
+        'Go' => "package main\nimport \"fmt\"\nfunc main() {\n    var input string\n    fmt.Scan(&input)\n    // TODO: Solve the problem and print the result.\n}\n",
+        'Rust' => "use std::io::{self, Read};\nfn main() {\n    let mut input = String::new();\n    io::stdin().read_to_string(&mut input).unwrap();\n    // TODO: Solve the problem and print the result.\n}\n",
+        'PHP' => "<?php\n\$input = trim(stream_get_contents(STDIN));\n// TODO: Parse input, solve the problem, and print the result.\n",
+        'Ruby' => "input = STDIN.read\n# TODO: Parse input, solve the problem, and print the result.\n",
+        'Kotlin' => "fun main() {\n    val input = System.`in`.bufferedReader().readText()\n    // TODO: Parse input, solve the problem, and print the result.\n}\n",
+        'Swift' => "import Foundation\nlet input = String(data: FileHandle.standardInput.readDataToEndOfFile(), encoding: .utf8) ?? \"\"\n// TODO: Parse input, solve the problem, and print the result.\n",
+        'SQL' => "-- SQLite 3\n-- TODO: Write your SQL query here.\n",
+        'Bash' => "#!/usr/bin/env bash\ninput=$(cat)\n# TODO: Parse input, solve the problem, and print the result.\n",
+        'Dart' => "import 'dart:io';\nvoid main() {\n  final input = stdin.readAsStringSync();\n  // TODO: Parse input, solve the problem, and print the result.\n}\n",
+        'R' => "input <- readLines(file('stdin'), warn = FALSE)\n# TODO: Parse input, solve the problem, and print the result.\n",
     ];
 }
 
@@ -391,6 +416,103 @@ function challenge_templates(): array
             ],
         ],
     ];
+}
+
+function challenge_data_dir(): string
+{
+    $dir = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'challenges';
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0700, true);
+    }
+    return $dir;
+}
+
+function persist_challenge_to_file(array $challenge): void
+{
+    $id = (string) ($challenge['id'] ?? '');
+    if (!preg_match('/^[a-f0-9]{24}$/', $id)) {
+        return;
+    }
+    $dir = challenge_data_dir();
+    $file = $dir . DIRECTORY_SEPARATOR . $id . '.json';
+    $data = [
+        'id' => $challenge['id'],
+        'language' => $challenge['language'] ?? '',
+        'databaseId' => $challenge['databaseId'] ?? null,
+        'xpReward' => (int) ($challenge['xpReward'] ?? 0),
+        'awardKey' => $challenge['awardKey'] ?? '',
+        'demoFallback' => (bool) ($challenge['demoFallback'] ?? false),
+        'key' => $challenge['key'] ?? null,
+        'title' => $challenge['title'] ?? '',
+        'description' => $challenge['description'] ?? '',
+        'instructions' => $challenge['instructions'] ?? '',
+        'inputFormat' => $challenge['inputFormat'] ?? '',
+        'outputFormat' => $challenge['outputFormat'] ?? '',
+        'constraints' => is_array($challenge['constraints'] ?? null) ? $challenge['constraints'] : [],
+        'examples' => is_array($challenge['examples'] ?? null) ? $challenge['examples'] : [],
+        'starterCodeByLanguage' => is_array($challenge['starterCodeByLanguage'] ?? null) ? $challenge['starterCodeByLanguage'] : [],
+        'starterCode' => $challenge['starterCode'] ?? '',
+        'testCases' => is_array($challenge['testCases'] ?? null) ? $challenge['testCases'] : [],
+        'hints' => is_array($challenge['hints'] ?? null) ? $challenge['hints'] : [],
+        'topic' => $challenge['topic'] ?? '',
+        'difficulty' => $challenge['difficulty'] ?? '',
+        'saved_at' => time(),
+    ];
+    $json = json_encode($data, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    if ($json !== false) {
+        @file_put_contents($file, $json);
+    }
+}
+
+function recover_challenge_from_file(string $challengeId): ?array
+{
+    if (!preg_match('/^[a-f0-9]{24}$/', $challengeId)) {
+        return null;
+    }
+    $dir = challenge_data_dir();
+    $file = $dir . DIRECTORY_SEPARATOR . $challengeId . '.json';
+    if (!is_file($file)) {
+        return null;
+    }
+    $json = @file_get_contents($file);
+    if ($json === false) {
+        return null;
+    }
+    $data = json_decode($json, true);
+    if (!is_array($data)) {
+        return null;
+    }
+    if (!is_string($data['language'] ?? null) || !array_key_exists('testCases', $data)) {
+        return null;
+    }
+    if (!is_array($data['testCases']) || count($data['testCases']) < 1 || count($data['testCases']) > 32) {
+        return null;
+    }
+    foreach ($data['testCases'] as $test) {
+        if (!is_array($test) || !is_string($test['input'] ?? null)
+            || !is_string($test['expectedOutput'] ?? null) || !is_bool($test['hidden'] ?? null)) {
+            return null;
+        }
+    }
+    return $data;
+}
+
+function cleanup_old_challenge_files(): void
+{
+    $dir = challenge_data_dir();
+    if (!is_dir($dir)) {
+        return;
+    }
+    $cutoff = time() - (7 * 86400);
+    $files = glob($dir . DIRECTORY_SEPARATOR . '*.json');
+    if ($files === false) {
+        return;
+    }
+    foreach ($files as $file) {
+        if (is_file($file) && filemtime($file) < $cutoff) {
+            @unlink($file);
+        }
+    }
 }
 
 final class OnlineCompilerException extends RuntimeException
